@@ -48,6 +48,8 @@ export const toppings: Topping[] = [
   { id: 'tomatoes', name: 'Tomatoes', prices: VEG, vegetarian: true, enabled: true },
   { id: 'pineapple', name: 'Pineapple', prices: VEG, vegetarian: true, enabled: true },
   { id: 'jalapenos', name: 'Jalapeños', prices: VEG, vegetarian: true, enabled: true },
+  { id: 'sweet-corn', name: 'Sweet corn', prices: VEG, vegetarian: true, enabled: true },
+  { id: 'kpakpo-shito', name: 'Kpakpo shito (chilli)', prices: VEG, vegetarian: true, enabled: true },
 ]
 
 export const categories: Category[] = [
@@ -72,8 +74,8 @@ export const products: Product[] = [
   { kind: 'pizza', id: 'pepperoni', categoryId: 'classic', name: 'Pepperoni', description: 'A generous layer of cup-and-char pepperoni over tomato sauce and mozzarella.', image: 'images/pepperoni', prices: P(75, 105, 135, 170), defaultToppings: ['pepperoni'], enabled: true, bestSeller: true },
   { kind: 'pizza', id: 'tomato-basil', categoryId: 'classic', name: 'Tomato & Basil', description: 'Roasted cherry tomatoes, garlic, basil and a little parmesan on a thin, crisp base.', image: 'images/tomato-basil', prices: P(60, 85, 110, 140), defaultToppings: ['tomatoes'], enabled: true, tags: ['Vegetarian'] },
   // Signature
-  { kind: 'pizza', id: 'razis-supreme', categoryId: 'signature', name: 'Razi’s Supreme', description: 'Our house pizza: pepperoni, mushrooms, green peppers, red onion and black olives on our signature sauce, under a blanket of stretchy mozzarella.', image: 'images/razis-supreme', prices: P(85, 120, 155, 190), defaultToppings: ['pepperoni', 'mushrooms', 'green-peppers', 'onions', 'olives'], enabled: true, bestSeller: true, tags: ['House special'] },
-  { kind: 'pizza', id: 'suya-chicken', categoryId: 'signature', name: 'Suya Chicken', description: 'Suya-spiced grilled chicken, red onion, green pepper and a ginger-pepper drizzle.', image: 'images/suya-chicken', prices: P(85, 115, 150, 185), defaultToppings: ['chicken', 'onions', 'green-peppers'], enabled: true, bestSeller: true, tags: ['Spicy', 'Chef’s pick'] },
+  { kind: 'pizza', id: 'razis-supreme', categoryId: 'signature', name: 'Razi’s Supreme', description: 'Our house pizza: tomato sauce, mozzarella, chicken, beef, green peppers, red onion and sweet corn on our signature base.', image: 'images/razis-supreme', prices: P(85, 120, 155, 190), defaultToppings: ['chicken', 'beef', 'green-peppers', 'onions', 'sweet-corn'], enabled: true, bestSeller: true, tags: ['House special'] },
+  { kind: 'pizza', id: 'suya-chicken', categoryId: 'signature', name: 'Suya Chicken', description: 'Suya-spiced grilled chicken, red onion, green pepper, kpakpo shito and a ginger-pepper drizzle.', image: 'images/suya-chicken', prices: P(85, 115, 150, 185), defaultToppings: ['chicken', 'onions', 'green-peppers', 'kpakpo-shito'], enabled: true, bestSeller: true, tags: ['Spicy', 'Chef’s pick'] },
   { kind: 'pizza', id: 'capricciosa', categoryId: 'signature', name: 'Capricciosa', description: 'Seasoned beef, mushrooms, black olives and roasted tomatoes with basil.', image: 'images/capricciosa', prices: P(80, 110, 145, 180), defaultToppings: ['beef', 'mushrooms', 'olives', 'tomatoes'], enabled: true },
   { kind: 'pizza', id: 'diavola', categoryId: 'signature', name: 'Diavola', description: 'Spicy pepperoni, jalapeños, chilli oil and mozzarella. Not for the faint-hearted.', image: 'images/diavola', prices: P(80, 110, 145, 180), defaultToppings: ['pepperoni', 'jalapenos'], enabled: true, tags: ['Spicy'] },
   // Meat lovers
@@ -84,6 +86,7 @@ export const products: Product[] = [
   { kind: 'pizza', id: 'chicken-tikka', categoryId: 'chicken', name: 'Chicken Tikka', description: 'Tikka-marinated chicken, peppers, onions and a cool yoghurt-mint swirl.', image: 'images/chicken-tikka', prices: P(80, 110, 145, 180), defaultToppings: ['chicken', 'green-peppers', 'onions'], enabled: true, tags: ['Spicy'] },
   { kind: 'pizza', id: 'garlic-chicken', categoryId: 'chicken', name: 'Garlic Chicken White', description: 'Garlic cream base, grilled chicken, mushrooms and a three-cheese blend.', image: 'images/garlic-chicken', prices: P(80, 110, 145, 180), defaultToppings: ['chicken', 'mushrooms'], enabled: true },
   // Vegetarian
+  { kind: 'pizza', id: 'garden-delight', categoryId: 'vegetarian', name: 'Garden Delight', description: 'Tomato sauce, mushrooms, sweet corn, green pepper, onion and mozzarella.', image: 'images/veggie-supreme', prices: P(70, 100, 130, 160), defaultToppings: ['mushrooms', 'sweet-corn', 'green-peppers', 'onions'], enabled: true, tags: ['Vegetarian'] },
   { kind: 'pizza', id: 'veggie-supreme', categoryId: 'vegetarian', name: 'Veggie Supreme', description: 'Mushrooms, peppers, onions, olives and tomatoes on tomato sauce.', image: 'images/veggie-supreme', prices: P(70, 100, 130, 160), defaultToppings: ['mushrooms', 'green-peppers', 'onions', 'olives', 'tomatoes'], enabled: true, tags: ['Vegetarian'] },
   { kind: 'pizza', id: 'spinach-feta', categoryId: 'vegetarian', name: 'Spinach & Ricotta', description: 'Wilted spinach, dollops of ricotta, garlic and mozzarella with lemon zest.', image: 'images/spinach-feta', prices: P(70, 100, 130, 160), defaultToppings: [], enabled: true, tags: ['Vegetarian'] },
   { kind: 'pizza', id: 'four-cheese', categoryId: 'vegetarian', name: 'Quattro Formaggi', description: 'Mozzarella, gorgonzola, parmesan and smoked provolone. Pure, stretchy comfort.', image: 'images/four-cheese', prices: P(80, 110, 145, 180), defaultToppings: [], enabled: true, tags: ['Vegetarian'] },
