@@ -286,11 +286,21 @@ export interface Order {
   ref: string
   createdAt: string
   status: OrderStatus
-  source: 'this-device' | 'whatsapp-import' | 'sample'
+  source: 'this-device' | 'whatsapp-import' | 'sample' | 'online'
   customer: CustomerDetails
   lines: OrderLineSnapshot[]
   totals: OrderTotals
   currency: string
   message: string
-  statusHistory: { status: OrderStatus; at: string }[]
+  statusHistory: { status: OrderStatus; at: string; by?: string }[]
+  // ---- back end (Supabase) only ----
+  /** the customer's cart choices (ids only), kept so staff can re-price the order from the live menu */
+  cart?: CartLine[]
+  /** secret that lets this phone follow the order's status */
+  trackToken?: string
+  /** has the order reached the restaurant's database? */
+  sync?: 'pending' | 'sent' | 'failed'
+  syncError?: string
+  /** staff re-priced the order from the live menu */
+  verified?: boolean
 }

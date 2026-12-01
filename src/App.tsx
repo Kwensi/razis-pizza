@@ -1,10 +1,11 @@
-import { Component, lazy, Suspense, type ReactNode } from 'react'
+import { Component, lazy, Suspense, useEffect, type ReactNode } from 'react'
 import { HashRouter, Route, Routes } from 'react-router-dom'
 import { Layout } from './components/Layout'
 import Cart from './pages/Cart'
 import Checkout from './pages/Checkout'
 import Home from './pages/Home'
 import Install, { NotFound } from './pages/Install'
+import { flushOutbox, hasBackend } from './lib/backend'
 import Menu from './pages/Menu'
 import { MyOrders, OrderPlaced } from './pages/OrderPages'
 import { CartProvider } from './state/cart'
@@ -28,9 +29,22 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
   }
 }
 
+/** Orders placed while offline are sent when the app opens or the connection comes back. */
+function OrderSync() {
+  useEffect(() => {
+    if (!hasBackend()) return
+    const send = () => { flushOutbox().catch(() => {}) }
+    send()
+    window.addEventListener('online', send)
+    return () => window.removeEventListener('online', send)
+  }, [])
+  return null
+}
+
 export default function App() {
   return (
     <ErrorBoundary>
+      <OrderSync />
       <CatalogProvider>
         <CartProvider>
           <HashRouter>

@@ -3,6 +3,7 @@ import { useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { ProductImage, useDocumentTitle, useMoney } from '../components/ui'
 import { openStatus } from '../lib/hours'
+import { hasBackend, queueOrder } from '../lib/backend'
 import { buildOrder, saveOrder } from '../lib/orders'
 import type { CustomerDetails, PaymentMethodId } from '../lib/types'
 import { LIMITS, paymentMethodsFor, validateCheckout, type CheckoutErrors } from '../lib/validation'
@@ -10,6 +11,15 @@ import { buildOrderMessage, createSubmitGuard, encodeOrderPayload, generateOrder
 import { useCatalog } from '../state/catalog'
 import { useCart } from '../state/cart'
 import { OrderSummary, OrderTypeToggle, PromoCodeInput, useCartTotals, ZoneSelect } from './Cart'
+
+/** Random UUID v4 (crypto.randomUUID is missing on some older phones). */
+function newToken(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  const b = crypto.getRandomValues(new Uint8Array(16))
+  b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('')
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
+}
 
 const memoryStore = new Map<string, string>()
 const safeStorage = {
@@ -83,8 +93,19 @@ export default function Checkout() {
       const ref = generateOrderRef(now, refPrefix(s.name))
       const { order, errors: orderErrors } = buildOrder(catalog, lines, draft, ref, now)
       if (orderErrors.length) throw new Error(orderErrors[0])
-      const importLink = `${location.origin}${location.pathname}#/admin/import?o=${encodeOrderPayload(ref, order.createdAt, order.customer, lines)}`
-      order.message = buildOrderMessage(order, catalog, importLink)
+      const live = hasBackend()
+      const base = `${location.origin}${location.pathname}`
+      if (live) {
+        // The order also goes straight into the restaurant's dashboard; this phone keeps a secret to follow it.
+        order.source = 'this-device'
+        order.cart = lines
+        order.trackToken = newToken()
+        order.sync = 'pending'
+        order.message = buildOrderMessage(order, catalog, `${base}#/admin/orders/${ref}`, 'Staff: open in dashboard')
+      } else {
+        const importLink = `${base}#/admin/import?o=${encodeOrderPayload(ref, order.createdAt, order.customer, lines)}`
+        order.message = buildOrderMessage(order, catalog, importLink)
+      }
       const url = whatsappUrl(s.whatsappNumber, order.message)
 
       // Must run synchronously inside the click handler or mobile browsers block the pop-up.
@@ -92,7 +113,9 @@ export default function Checkout() {
       if (win) win.opener = null
       const launched = !!win || document.visibilityState === 'hidden'
 
-      saveOrder(order).catch(() => { /* private mode: the order page will fall back to router state */ })
+      saveOrder(order)
+        .catch(() => { /* private mode: the order page will fall back to router state */ })
+        .then(() => { if (live) queueOrder(order) })
       guard.complete(fp, ref)
       clear()
       setDraft({ promoCode: '', instructions: '' })

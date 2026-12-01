@@ -100,6 +100,13 @@ without server configuration.
 3. Wait for DNS (minutes to hours), then tick **Enforce HTTPS**.
 4. Update `siteUrl` in `restaurant.ts` to the new domain and push.
 
+## Turning on the back end (optional, free)
+
+Shared orders on every staff device, instant menu changes, real staff logins and live
+order tracking for customers, using Supabase's free plan. Follow
+[docs/BACKEND-SETUP.md](docs/BACKEND-SETUP.md) (about 15 minutes). Without it the site
+runs in WhatsApp-only demo mode.
+
 ## Installing the app (PWA)
 
 * **iPhone/iPad:** open the site in **Safari** → Share button → **Add to Home Screen** → Add.
@@ -129,7 +136,9 @@ src/
   components/              ← layout, product card, customisation sheet
   pages/                   ← Home, Menu, Cart, Checkout, Order, My orders, Install
   admin/                   ← dashboard, orders, menu, promotions, settings (code-split)
-docs/PRODUCTION.md         ← demo vs production, Supabase setup, readiness checklist
+docs/PRODUCTION.md         ← demo vs production, architecture, readiness checklist
+docs/BACKEND-SETUP.md      ← step-by-step Supabase setup for the owner
+supabase/migrations/       ← database tables, security rules and functions
 .github/workflows/deploy.yml
 ```
 
@@ -157,4 +166,4 @@ warning, staff import, all admin pages. No console errors and no horizontal over
 * No secrets in the frontend. There are none to leak in demo mode.
 * All customer text is rendered by React (escaped). No `dangerouslySetInnerHTML`.
 * Prices are always recomputed from the catalog. Cart lines never store prices.
-* For real multi-device admin, authentication and server-side price checks, follow `docs/PRODUCTION.md`.
+* For real multi-device admin, staff logins and verified prices, turn on the back end: `docs/BACKEND-SETUP.md`.

@@ -1,11 +1,113 @@
-import { AlertTriangle, Check, ClipboardList, Copy, Hourglass, MessageCircle, Phone } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { AlertTriangle, Check, CheckCircle2, ClipboardList, Copy, Hourglass, Loader2, MessageCircle, Phone, XCircle } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { useDocumentTitle, useMoney } from '../components/ui'
-import { getOrder, listOrders, statusLabel } from '../lib/orders'
-import type { Order } from '../lib/types'
+import { applyTracked, FINAL_STATUSES, flushOutbox, hasBackend, SYNC_EVENT, trackOrder, type SyncDetail } from '../lib/backend'
+import { getOrder, listOrders, saveOrder, statusLabel } from '../lib/orders'
+import type { Order, OrderStatus } from '../lib/types'
 import { whatsappUrl } from '../lib/whatsapp'
 import { useCatalog } from '../state/catalog'
+
+const POLL_MS = 20_000
+
+/** Keeps a customer's order up to date with the restaurant while the page is open (back end only). */
+export function useLiveOrder(order: Order | null | undefined, setOrder: (o: Order) => void) {
+  const latest = useRef(order)
+  useEffect(() => { latest.current = order }, [order])
+  const ref = order?.ref
+  const token = order?.trackToken
+  const done = !!order && FINAL_STATUSES.includes(order.status)
+  useEffect(() => {
+    if (!hasBackend() || !ref || !token || done) return
+    let stopped = false
+    const tick = async () => {
+      if (document.visibilityState === 'hidden') return
+      try {
+        if (latest.current?.sync !== 'sent') await flushOutbox()
+        const t = await trackOrder(ref, token)
+        const cur = latest.current
+        if (stopped || !t || !cur) return
+        const next = applyTracked(cur, t)
+        setOrder(next)
+        saveOrder(next).catch(() => {})
+      } catch { /* offline: try again on the next tick */ }
+    }
+    const onSync = (e: Event) => {
+      const d = (e as CustomEvent<SyncDetail>).detail
+      const cur = latest.current
+      if (cur && d.ref === ref) setOrder({ ...cur, sync: d.sync, syncError: d.error })
+    }
+    tick()
+    const id = setInterval(tick, POLL_MS)
+    window.addEventListener(SYNC_EVENT, onSync)
+    document.addEventListener('visibilitychange', tick)
+    return () => {
+      stopped = true
+      clearInterval(id)
+      window.removeEventListener(SYNC_EVENT, onSync)
+      document.removeEventListener('visibilitychange', tick)
+    }
+  }, [ref, token, done, setOrder])
+}
+
+const STEPS: Record<'pickup' | 'delivery', { id: OrderStatus; label: string }[]> = {
+  pickup: [
+    { id: 'new', label: 'Received' }, { id: 'accepted', label: 'Confirmed' }, { id: 'preparing', label: 'In the oven' },
+    { id: 'ready', label: 'Ready to collect' }, { id: 'completed', label: 'Collected' },
+  ],
+  delivery: [
+    { id: 'new', label: 'Received' }, { id: 'accepted', label: 'Confirmed' }, { id: 'preparing', label: 'In the oven' },
+    { id: 'out_for_delivery', label: 'On the way' }, { id: 'completed', label: 'Delivered' },
+  ],
+}
+
+/** Live progress for back-end orders. */
+export function OrderTracker({ order }: { order: Order }) {
+  if (!hasBackend() || !order.trackToken) return null
+  if (order.sync === 'failed') {
+    return (
+      <div role="alert" className="rounded-2xl bg-brand-soft p-4 text-sm text-brand-dark">
+        <p className="flex items-center gap-2 font-bold"><AlertTriangle size={18} /> We couldn’t send this order to the kitchen online</p>
+        <p className="mt-1">Please make sure you send the WhatsApp message, or call us.</p>
+      </div>
+    )
+  }
+  if (order.sync !== 'sent') {
+    return (
+      <p role="status" className="flex items-center gap-2 rounded-2xl bg-cream p-4 text-sm font-semibold">
+        <Loader2 size={18} className="shrink-0 animate-spin" />
+        {typeof navigator !== 'undefined' && !navigator.onLine ? 'You’re offline. Your order will reach the kitchen as soon as you’re back online.' : 'Sending your order to the kitchen…'}
+      </p>
+    )
+  }
+  if (order.status === 'cancelled') {
+    return <p role="status" className="flex items-center gap-2 rounded-2xl bg-brand-soft p-4 text-sm font-bold text-brand-dark"><XCircle size={18} /> This order was cancelled. Call us if you have questions.</p>
+  }
+  const steps = STEPS[order.customer.orderType]
+  const current = Math.max(0, steps.findIndex((s) => s.id === order.status))
+  const at = (id: OrderStatus) => order.statusHistory.findLast((h) => h.status === id)?.at
+  return (
+    <section aria-label="Order progress" className="rounded-2xl border border-ink/10 p-5">
+      <p className="flex items-center gap-2 text-sm font-bold text-basil"><CheckCircle2 size={18} /> The kitchen has your order · updates live</p>
+      <ol className="mt-4">
+        {steps.map((s, i) => {
+          const reached = i <= current
+          const time = at(s.id)
+          return (
+            <li key={s.id} aria-current={i === current ? 'step' : undefined} className="relative flex items-center gap-3 pb-4 last:pb-0">
+              {i < steps.length - 1 && <span aria-hidden className={`absolute left-[11px] top-6 h-[calc(100%-16px)] w-0.5 ${i < current ? 'bg-brand' : 'bg-ink/10'}`} />}
+              <span aria-hidden className={`relative grid h-6 w-6 shrink-0 place-items-center rounded-full border-2 ${reached ? 'border-brand bg-brand text-white' : 'border-ink/15 bg-white'}`}>
+                {reached && <Check size={14} strokeWidth={3} />}
+              </span>
+              <span className={`flex-1 text-sm ${i === current ? 'font-extrabold' : reached ? 'font-semibold' : 'text-ink-soft'}`}>{s.label}</span>
+              {reached && time && <span className="text-xs tabular-nums text-ink-soft">{new Date(time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>}
+            </li>
+          )
+        })}
+      </ol>
+    </section>
+  )
+}
 
 export function OrderPlaced() {
   const { ref = '' } = useParams()
@@ -21,6 +123,7 @@ export function OrderPlaced() {
     if (order) return
     getOrder(ref).then((o) => setOrder(o ?? null)).catch(() => setOrder(null))
   }, [ref, order])
+  useLiveOrder(order, setOrder)
 
   if (order === undefined) return <p className="container-page py-24 text-center text-ink-soft">Loading your order…</p>
   if (order === null) {
@@ -53,6 +156,7 @@ export function OrderPlaced() {
         </div>
 
         <div className="space-y-6 p-7 sm:p-9">
+          <OrderTracker order={order} />
           {launchedFailed ? (
             <div role="alert" className="rounded-2xl bg-brand-soft p-4 text-sm text-brand-dark">
               <p className="flex items-center gap-2 font-bold"><AlertTriangle size={18} /> WhatsApp didn’t open automatically</p>
@@ -62,7 +166,9 @@ export function OrderPlaced() {
             <div className="rounded-2xl bg-cream p-4 text-sm">
               <p className="font-bold">Important: press “Send” in WhatsApp.</p>
               <p className="mt-1 text-ink-soft">
-                Your order is <strong>not confirmed yet</strong>. {s.name} will reply on WhatsApp to confirm they received it, that everything is available, and the final total.
+                {order.sync === 'sent'
+                  ? <>The WhatsApp message lets {s.name} chat with you about your order and confirm the final total.</>
+                  : <>Your order is <strong>not confirmed yet</strong>. {s.name} will reply on WhatsApp to confirm they received it, that everything is available, and the final total.</>}
               </p>
             </div>
           )}
@@ -124,12 +230,31 @@ export function MyOrders() {
   const [orders, setOrders] = useState<Order[] | null>(null)
   useDocumentTitle('My orders')
   useEffect(() => {
-    listOrders().then((all) => setOrders(all.filter((o) => o.source === 'this-device'))).catch(() => setOrders([]))
+    let off = false
+    listOrders().then(async (all) => {
+      const mine = all.filter((o) => o.source === 'this-device')
+      if (!off) setOrders(mine)
+      if (!hasBackend()) return
+      await flushOutbox().catch(() => [])
+      // Refresh the status of recent orders that are still in progress.
+      const fresh = await Promise.all(mine.map(async (o) => {
+        if (!o.trackToken || FINAL_STATUSES.includes(o.status) || Date.now() - Date.parse(o.createdAt) > 3 * 86_400_000) return o
+        try {
+          const t = await trackOrder(o.ref, o.trackToken)
+          if (!t) return o
+          const next = applyTracked(o, t)
+          await saveOrder(next).catch(() => {})
+          return next
+        } catch { return o }
+      }))
+      if (!off) setOrders(fresh)
+    }).catch(() => { if (!off) setOrders([]) })
+    return () => { off = true }
   }, [])
   return (
     <div className="container-page max-w-3xl py-10">
       <h1 className="text-4xl font-extrabold">My orders</h1>
-      <p className="mt-2 text-ink-soft">Orders sent from this device. Order status updates come from the restaurant on WhatsApp.</p>
+      <p className="mt-2 text-ink-soft">Orders sent from this device. {hasBackend() ? 'Tap an order to follow it live.' : 'Order status updates come from the restaurant on WhatsApp.'}</p>
       {orders === null ? <p className="py-10 text-ink-soft">Loading…</p> : orders.length === 0 ? (
         <div className="py-16 text-center">
           <ClipboardList className="mx-auto text-brand" size={36} />
@@ -145,7 +270,10 @@ export function MyOrders() {
                   <span className="block font-mono font-bold">{o.ref}</span>
                   <span className="text-sm text-ink-soft">{new Date(o.createdAt).toLocaleString()} · {o.lines.reduce((s, l) => s + l.quantity, 0)} items</span>
                 </span>
-                <span className="font-bold tabular-nums">{money(o.totals.total)}</span>
+                <span className="text-right">
+                  <span className="block font-bold tabular-nums">{money(o.totals.total)}</span>
+                  {hasBackend() && o.trackToken && <span className="text-xs font-semibold text-ink-soft">{o.sync === 'sent' ? statusLabel(o.status) : o.sync === 'failed' ? 'Not sent online' : 'Sending…'}</span>}
+                </span>
               </Link>
             </li>
           ))}

@@ -43,9 +43,10 @@ function SizePriceInputs({ value, onChange, idPrefix }: { value: SizePrices; onC
 }
 
 function ProductEditor({ initial, onClose }: { initial: Product; onClose: () => void }) {
-  const { catalog, saveCatalog } = useCatalog()
+  const { catalog, saveCatalog, live } = useCatalog()
   const [p, setP] = useState<Product>(initial)
   const [error, setError] = useState('')
+  const [uploading, setUploading] = useState(false)
   const isNew = !catalog.products.some((x) => x.id === initial.id)
   const category = catalog.categories.find((c) => c.id === p.categoryId)
 
@@ -55,8 +56,10 @@ function ProductEditor({ initial, onClose }: { initial: Product; onClose: () => 
     if (p.kind === 'simple' && (!p.variants.length || p.variants.some((v) => !v.name.trim() || !(v.price >= 0)))) return setError('Each option needs a name and price.')
     const id = isNew ? (catalog.products.some((x) => x.id === slug(p.name)) ? `${slug(p.name)}-${Date.now().toString(36)}` : slug(p.name)) : p.id
     const product = { ...p, id, name: p.name.trim() }
-    await saveCatalog({ ...catalog, products: isNew ? [...catalog.products, product] : catalog.products.map((x) => (x.id === p.id ? product : x)) })
-    onClose()
+    try {
+      await saveCatalog({ ...catalog, products: isNew ? [...catalog.products, product] : catalog.products.map((x) => (x.id === p.id ? product : x)) })
+      onClose()
+    } catch (err) { setError((err as Error).message) }
   }
 
   return (
@@ -65,10 +68,19 @@ function ProductEditor({ initial, onClose }: { initial: Product; onClose: () => 
       <div className="grid gap-4 sm:grid-cols-[200px_1fr]">
         <div>
           <ProductImage image={p.image} alt="" className="aspect-[4/3] w-full rounded-2xl" />
-          <label className="btn-ghost mt-2 w-full cursor-pointer py-2 text-sm"><Upload size={16} /> Upload photo
-            <input type="file" accept="image/*" className="sr-only" onChange={async (e) => {
+          <label className="btn-ghost mt-2 w-full cursor-pointer py-2 text-sm"><Upload size={16} /> {uploading ? 'Uploading…' : 'Upload photo'}
+            <input type="file" accept="image/*" className="sr-only" disabled={uploading} onChange={async (e) => {
               const f = e.target.files?.[0]; if (!f) return
-              try { setP({ ...p, image: await resizeImage(f) }); setError('') } catch (err) { setError((err as Error).message) }
+              setUploading(true)
+              try {
+                let image = await resizeImage(f)
+                if (live) {
+                  // Store the photo online instead of inside the menu, so the menu stays small and fast.
+                  const { uploadMenuPhoto } = await import('./staffBackend')
+                  image = await uploadMenuPhoto(await (await fetch(image)).blob(), p.name || 'photo')
+                }
+                setP({ ...p, image }); setError('')
+              } catch (err) { setError(`Photo not uploaded: ${(err as Error).message}`) } finally { setUploading(false) }
             }} />
           </label>
           <input className="field mt-2 py-2 text-xs" value={p.image.startsWith('data:') ? '(uploaded photo)' : p.image} aria-label="Image path or URL"
@@ -165,10 +177,10 @@ function Products() {
               <p className="text-xs text-ink-soft">{catalog.categories.find((c) => c.id === p.categoryId)?.name} · from {money(startingPrice(catalog, p))}</p>
             </div>
             <label className="flex items-center gap-1.5 text-xs font-semibold"><input type="checkbox" className="h-5 w-5 accent-[var(--color-brand)]" checked={p.enabled}
-              onChange={(e) => saveCatalog({ ...catalog, products: catalog.products.map((x) => (x.id === p.id ? { ...x, enabled: e.target.checked } : x)) })} />On</label>
+              onChange={(e) => saveCatalog({ ...catalog, products: catalog.products.map((x) => (x.id === p.id ? { ...x, enabled: e.target.checked } : x)) }).catch(() => { /* shown in the banner */ })} />On</label>
             <button type="button" className="btn-ghost px-3 py-1.5 text-sm" onClick={() => setEditing(p)}>Edit</button>
             <button type="button" aria-label={`Delete ${p.name}`} className="p-2 text-brand" onClick={() => {
-              if (confirm(`Delete ${p.name}? This cannot be undone.`)) saveCatalog({ ...catalog, products: catalog.products.filter((x) => x.id !== p.id) })
+              if (confirm(`Delete ${p.name}? This cannot be undone.`)) saveCatalog({ ...catalog, products: catalog.products.filter((x) => x.id !== p.id) }).catch(() => { /* shown in the banner */ })
             }}><Trash2 size={18} /></button>
           </li>
         ))}
@@ -200,7 +212,7 @@ function Categories() {
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn-ghost py-2 text-sm" onClick={() => setRows([...rows, { id: `cat-${Date.now().toString(36)}`, name: 'New category', description: '', kind: 'pizza', enabled: false, sortOrder: rows.length + 1 }])}>+ Pizza category</button>
         <button type="button" className="btn-ghost py-2 text-sm" onClick={() => setRows([...rows, { id: `cat-${Date.now().toString(36)}`, name: 'New category', description: '', kind: 'simple', enabled: false, sortOrder: rows.length + 1 }])}>+ Other category</button>
-        <button type="button" className="btn-primary py-2 text-sm" onClick={async () => { await saveCatalog({ ...catalog, categories: rows }); setMsg('Categories saved.') }}><Save size={16} /> Save categories</button>
+        <button type="button" className="btn-primary py-2 text-sm" onClick={async () => { try { await saveCatalog({ ...catalog, categories: rows }); setMsg('Categories saved.') } catch (err) { setMsg((err as Error).message) } }}><Save size={16} /> Save categories</button>
       </div>
       {msg && <p role="status" className="text-sm font-medium">{msg}</p>}
     </div>
@@ -208,7 +220,7 @@ function Categories() {
 }
 
 function ToppingsAndCrusts() {
-  const { catalog, saveCatalog } = useCatalog()
+  const { catalog, saveCatalog, live } = useCatalog()
   const [toppings, setToppings] = useState<Topping[]>(catalog.toppings)
   const [crusts, setCrusts] = useState<Crust[]>(catalog.crusts)
   const [msg, setMsg] = useState('')
@@ -244,7 +256,8 @@ function ToppingsAndCrusts() {
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" className="btn-primary" onClick={async () => {
           if (!crusts.some((c) => c.enabled)) return setMsg('At least one crust must stay enabled.')
-          await saveCatalog({ ...catalog, toppings, crusts }); setMsg('Saved. New prices apply immediately on this device.')
+          try { await saveCatalog({ ...catalog, toppings, crusts }); setMsg(live ? 'Saved. Customers see the new prices straight away.' : 'Saved. New prices apply immediately on this device.') }
+          catch (err) { setMsg((err as Error).message) }
         }}><Save size={18} /> Save toppings &amp; crusts</button>
         <span className="text-sm text-ink-soft">Max toppings per pizza: {max} (change in Settings)</span>
       </div>
