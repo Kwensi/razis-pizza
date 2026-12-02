@@ -46,8 +46,10 @@ function PromotionEditor({ initial, onClose }: { initial: Promotion; onClose: ()
     if (code && catalog.promotions.some((x) => x.id !== p.id && x.code?.toUpperCase() === code)) return setError('Another promotion already uses that code.')
     if (p.startsAt && p.endsAt && p.endsAt < p.startsAt) return setError('End date must be after the start date.')
     const next = { ...p, code }
-    await saveCatalog({ ...catalog, promotions: isNew ? [...catalog.promotions, next] : catalog.promotions.map((x) => (x.id === p.id ? next : x)) })
-    onClose()
+    try {
+      await saveCatalog({ ...catalog, promotions: isNew ? [...catalog.promotions, next] : catalog.promotions.map((x) => (x.id === p.id ? next : x)) })
+      onClose()
+    } catch (err) { setError((err as Error).message) }
   }
   const cats = catalog.categories
   return (
@@ -124,7 +126,7 @@ export function PromotionsAdmin() {
               </div>
               <span className={`rounded-full px-2.5 py-1 text-xs font-bold capitalize ${tone[st]}`}>{st}</span>
               <button type="button" className="btn-ghost px-3 py-1.5 text-sm" onClick={() => setEditing(p)}>Edit</button>
-              <button type="button" className="p-2 text-brand" aria-label={`Delete ${p.name}`} onClick={() => { if (confirm(`Delete ${p.name}?`)) saveCatalog({ ...catalog, promotions: catalog.promotions.filter((x) => x.id !== p.id) }) }}><Trash2 size={18} /></button>
+              <button type="button" className="p-2 text-brand" aria-label={`Delete ${p.name}`} onClick={() => { if (confirm(`Delete ${p.name}?`)) saveCatalog({ ...catalog, promotions: catalog.promotions.filter((x) => x.id !== p.id) }).catch(() => { /* shown in the banner */ }) }}><Trash2 size={18} /></button>
             </li>
           )
         })}
@@ -135,8 +137,11 @@ export function PromotionsAdmin() {
 
 // ---------------- Settings ----------------
 
+class CatalogFileError extends Error {}
+const isCatalogError = (e: unknown) => e instanceof CatalogFileError || e instanceof SyntaxError
+
 export function SettingsAdmin() {
-  const { catalog, saveCatalog, discardLocalEdits, source } = useCatalog()
+  const { catalog, saveCatalog, discardLocalEdits, source, live } = useCatalog()
   const [s, setS] = useState<RestaurantSettings>(catalog.settings)
   const [msg, setMsg] = useState('')
   const [pin, setPin] = useState({ a: '', b: '' })
@@ -148,8 +153,10 @@ export function SettingsAdmin() {
     if (wa.length < 8 || wa.length > 15) return setMsg('WhatsApp number must include the country code, digits only (e.g. 233201234567).')
     if (!s.name.trim()) return setMsg('Business name is required.')
     if (s.deliveryZones.some((z) => !z.name.trim() || !(z.fee >= 0))) return setMsg('Every delivery zone needs a name and a fee.')
-    await saveCatalog({ ...catalog, settings: { ...s, whatsappNumber: wa } })
-    setMsg('Settings saved on this device. Publish them to make them live for customers.')
+    try {
+      await saveCatalog({ ...catalog, settings: { ...s, whatsappNumber: wa } })
+      setMsg(live ? 'Saved. Customers see the new settings straight away.' : 'Settings saved on this device. Publish them to make them live for customers.')
+    } catch (err) { setMsg((err as Error).message) }
   }
 
   const exportJson = () => {
@@ -161,11 +168,11 @@ export function SettingsAdmin() {
   const importJson = async (file: File) => {
     try {
       const data = JSON.parse(await file.text())
-      if (!isCatalog(data)) throw new Error('bad')
+      if (!isCatalog(data)) throw new CatalogFileError()
       await saveCatalog(data as Catalog)
       setS((data as Catalog).settings)
-      setMsg('Catalog imported on this device.')
-    } catch { setMsg('That file is not a valid catalog.json export.') }
+      setMsg(live ? 'Backup restored and published.' : 'Catalog imported on this device.')
+    } catch (err) { setMsg(isCatalogError(err) ? 'That file is not a valid catalog.json export.' : (err as Error).message) }
   }
 
   return (
@@ -173,6 +180,20 @@ export function SettingsAdmin() {
       <h1 className="text-3xl font-extrabold">Settings</h1>
       <DemoModeNotice />
 
+      {live ? (
+        <Section title="Menu backup">
+          <p className="text-sm leading-relaxed">Every save goes live for customers straight away. Download a backup now and then, and restore it here if a change goes wrong.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn-dark py-2 text-sm" onClick={exportJson}><Download size={16} /> Download backup</button>
+            <label className="btn-ghost cursor-pointer py-2 text-sm"><Upload size={16} /> Restore backup
+              <input type="file" accept="application/json,.json" className="sr-only" onChange={(e) => {
+                const f = e.target.files?.[0]
+                if (f && confirm('Replace the live menu, prices and settings with this backup?')) importJson(f)
+              }} />
+            </label>
+          </div>
+        </Section>
+      ) : (
       <Section title="Publish changes to customers">
         <p className="text-sm leading-relaxed">
           Current source: <strong>{source === 'local' ? 'unpublished edits on this device' : source === 'published' ? 'published catalog.json' : 'built-in demo menu'}</strong>.
@@ -186,6 +207,7 @@ export function SettingsAdmin() {
           {source === 'local' && <button type="button" className="btn-ghost py-2 text-sm text-brand" onClick={async () => { if (confirm('Discard all unpublished edits on this device?')) { await discardLocalEdits(); location.reload() } }}>Discard local edits</button>}
         </div>
       </Section>
+      )}
 
       <Section title="Business details">
         <div className="grid gap-3 sm:grid-cols-2">
@@ -300,7 +322,7 @@ export function SettingsAdmin() {
         <Text label="Bank transfer instructions" value={s.payments.bank.instructions} onChange={(instructions) => up({ payments: { ...s.payments, bank: { ...s.payments.bank, instructions } } })} />
       </Section>
 
-      <Section title="Admin PIN (demo protection only)">
+      {!live && <Section title="Admin PIN (demo protection only)">
         <div className="grid gap-3 sm:grid-cols-3">
           <Text type="password" label="New PIN (4–12 digits)" value={pin.a} onChange={(a) => setPin({ ...pin, a })} />
           <Text type="password" label="Repeat PIN" value={pin.b} onChange={(b) => setPin({ ...pin, b })} />
@@ -314,7 +336,7 @@ export function SettingsAdmin() {
             setPin({ a: '', b: '' }); setMsg('PIN changed. Publish catalog.json so the new PIN applies on other devices.')
           }}>Change PIN</button>
         </div>
-      </Section>
+      </Section>}
 
       <div className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-ink/10 bg-white/95 p-3 backdrop-blur md:left-[220px]">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">

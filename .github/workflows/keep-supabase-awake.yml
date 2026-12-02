@@ -1,0 +1,23 @@
+# Free Supabase projects pause after 7 days without activity. This reads the menu every
+# 3 days so the back end stays awake even in a quiet week. Does nothing in demo mode.
+name: Keep Supabase awake
+
+on:
+  schedule:
+    - cron: '17 6 */3 * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read the menu
+        env:
+          URL: ${{ vars.SUPABASE_URL }}
+          KEY: ${{ vars.SUPABASE_KEY }}
+        run: |
+          if [ -z "$URL" ] || [ -z "$KEY" ]; then echo "No back end configured"; exit 0; fi
+          curl --fail --silent --show-error -o /dev/null -H "apikey: $KEY" "$URL/rest/v1/catalog?select=updated_at&limit=1"
+          echo "Back end is awake"

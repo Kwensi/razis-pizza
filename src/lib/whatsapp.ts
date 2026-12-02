@@ -36,7 +36,7 @@ export function whatsappUrl(number: string, text: string): string {
 
 const PAYMENT_NOTE = 'not yet paid — awaiting confirmation'
 
-export function buildOrderMessage(order: Order, catalog: Catalog, importLink?: string): string {
+export function buildOrderMessage(order: Order, catalog: Catalog, importLink?: string, linkLabel = 'Staff: tap to add to dashboard'): string {
   const s = catalog.settings
   const cur = s.currency
   const m = (v: number) => formatMoney(v, cur)
@@ -71,7 +71,7 @@ export function buildOrderMessage(order: Order, catalog: Catalog, importLink?: s
   if (c.promoCode) out.push(`Promo code entered: ${c.promoCode}`)
   if (c.instructions) out.push(`*Instructions:* ${c.instructions}`)
   out.push('', 'Please confirm you have received this order, item availability and the final total. Thank you!')
-  if (importLink) out.push('', `(Staff: tap to add to dashboard) ${importLink}`)
+  if (importLink) out.push('', `(${linkLabel}) ${importLink}`)
   return out.join('\n')
 }
 

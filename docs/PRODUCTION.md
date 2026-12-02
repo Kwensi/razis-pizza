@@ -19,100 +19,36 @@ limits you should understand before relying on it.
 device runs the dashboard. Move to production when you need shared order
 history, several staff devices, real logins or online payments.
 
-## Production architecture (Supabase free tier)
+## Production mode: the Supabase back end (built in)
 
-[Supabase](https://supabase.com) gives you Postgres, authentication, row-level
-security (RLS) and edge functions with a free tier (500 MB database, 50k monthly
-active users, paused after 1 week of inactivity on the free plan). Hosting can stay on
-GitHub Pages.
+The back end is part of the app. **Setup steps: [BACKEND-SETUP.md](BACKEND-SETUP.md).**
+Set two GitHub repository variables (`SUPABASE_URL`, `SUPABASE_KEY`) and redeploy;
+without them the site stays in demo mode.
 
 ```
-Customer browser ──(anon key, insert only via function)──▶ Edge Function "place-order"
-                                                            │  re-prices from DB, validates,
-                                                            ▼  writes order (service role, server-side only)
-Staff browser ──(email login, JWT)──▶ Postgres with RLS ◀────┘
-                                       products, toppings, zones, promotions, orders
+Customer phone ──fetch, publishable key──▶ place_order / order_status (SQL functions)
+                                         ▶ catalog (read-only)
+Staff browser ──email login (Supabase Auth)──▶ orders (read, live updates), set_order_status,
+                                               publish_catalog, staff management, menu-photos
 ```
 
-### 1. Keys: what goes where
+| Piece | Where |
+|---|---|
+| Tables, row-level security, functions, storage bucket | `supabase/migrations/0001_backend.sql` (tested in `src/test/backend-sql.test.ts`) |
+| Customer side (menu, outbox, tracking), no Supabase library | `src/lib/backend.ts` |
+| Staff side (auth, orders, realtime, photos, staff) | `src/admin/staffBackend.ts`, `src/admin/useOrders.ts`, `src/admin/StaffAdmin.tsx` |
+| Keep-alive ping (free projects pause after 7 idle days) | `.github/workflows/keep-supabase-awake.yml` |
 
-* **`anon` (public) key**: safe in the frontend. It can only do what RLS policies allow.
-* **`service_role` key**: bypasses RLS. **Never** put it in `src/`, `.env` files
-  committed to git, or GitHub Pages. It lives only in Supabase Edge Function secrets.
+**How prices stay honest without a server function:** the browser sends its
+cart *choices* (ids) alongside its own figures. Staff see a banner comparing the
+customer's total with the live menu, and the first status change saves the menu's
+re-priced lines (`repriceOrder` in `src/lib/orders.ts`) and marks the order verified.
+Customers only see a total after it is verified.
 
-### 2. Schema + row-level security
-
-Run in the Supabase SQL editor:
-
-```sql
-create table public.catalog (id int primary key default 1, data jsonb not null, updated_at timestamptz default now(),
-  constraint single_row check (id = 1));
-
-create table public.orders (
-  ref text primary key,
-  created_at timestamptz not null default now(),
-  status text not null default 'new'
-    check (status in ('new','accepted','preparing','ready','out_for_delivery','completed','cancelled')),
-  customer jsonb not null,
-  lines jsonb not null,
-  totals jsonb not null,           -- written ONLY by the edge function, from server-side prices
-  status_history jsonb not null default '[]'
-);
-
-create table public.staff (user_id uuid primary key references auth.users on delete cascade, role text not null default 'staff');
-
-alter table public.catalog enable row level security;
-alter table public.orders  enable row level security;
-alter table public.staff   enable row level security;
-
-create function public.is_staff() returns boolean language sql stable security definer set search_path = public as
-  $$ select exists (select 1 from staff where user_id = auth.uid()) $$;
-
--- Everyone may read the menu; only staff may change it.
-create policy "menu readable" on public.catalog for select using (true);
-create policy "menu staff write" on public.catalog for all using (is_staff()) with check (is_staff());
-
--- Customers never touch orders directly (the edge function inserts with the service role).
-create policy "orders staff read" on public.orders for select using (is_staff());
-create policy "orders staff update" on public.orders for update using (is_staff()) with check (is_staff());
-
-create policy "staff see self" on public.staff for select using (user_id = auth.uid());
-```
-
-Add staff in Authentication → Users, then `insert into staff (user_id) values ('<their uuid>');`.
-
-### 3. Server-side order validation (Edge Function)
-
-The browser sends **only ids and choices**, never prices, exactly like the
-`encodeOrderPayload` staff link. The function re-runs the same pricing code
-(`src/lib/pricing.ts`, `cart.ts`, `promotions.ts`, `validation.ts`, which are
-dependency-free TypeScript and run unchanged in Deno):
-
-```ts
-// supabase/functions/place-order/index.ts
-import { createClient } from 'npm:@supabase/supabase-js@2'
-import { buildOrder } from '../_shared/orders-core.ts'      // copy of src/lib pricing/cart/promotions/validation
-import { validateCheckout } from '../_shared/validation.ts'
-
-Deno.serve(async (req) => {
-  const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
-  const { lines, customer } = await req.json()
-  const { data: row } = await db.from('catalog').select('data').single()
-  const catalog = row!.data
-  const fieldErrors = validateCheckout(catalog, customer)
-  if (Object.keys(fieldErrors).length) return Response.json({ fieldErrors }, { status: 422 })
-  const ref = crypto.randomUUID().slice(0, 8).toUpperCase()
-  const { order, errors } = buildOrder(catalog, lines, customer, ref, new Date())   // trusted prices
-  if (errors.length) return Response.json({ errors }, { status: 422 })
-  // idempotency: reject the same phone + fingerprint within 10 minutes here as well
-  await db.from('orders').insert({ ref, customer: order.customer, lines: order.lines, totals: order.totals })
-  return Response.json({ ref, totals: order.totals })
-})
-```
-
-Then in `Checkout.tsx` call the function first and build the WhatsApp message from
-the **server's** totals. Add rate limiting (e.g. one order per phone per minute) in
-the function.
+**Limits worth knowing:** `place_order` allows 5 orders per phone per 10 minutes and
+60 per minute overall. Menu publishing rejects stale edits (`catalog_conflict`) so
+two staff can't overwrite each other silently. Customers' order tracking polls every
+20 seconds while the order page is open; staff get Realtime push updates.
 
 ### 4. Payments later
 

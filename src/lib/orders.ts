@@ -176,3 +176,24 @@ export function makeSampleOrders(catalog: Catalog, now: Date, count = 24): Order
     return { ...order, status, statusHistory: [...order.statusHistory, ...(status !== 'new' ? [{ status, at: at.toISOString() }] : [])] }
   })
 }
+
+// ---------- back end: re-pricing online orders ----------
+
+export interface Reprice {
+  lines: Order['lines']
+  totals: Order['totals']
+  /** the live menu gives a different total from what the customer's phone showed */
+  changed: boolean
+  errors: string[]
+}
+
+/**
+ * Re-price an online order from the restaurant's live menu, using the customer's choices (ids only).
+ * Customers' phones calculate prices themselves, so this is what makes the total trustworthy.
+ * Returns null for orders without saved choices.
+ */
+export function repriceOrder(catalog: Catalog, order: Order): Reprice | null {
+  if (!order.cart?.length) return null
+  const { order: fresh, errors } = buildOrder(catalog, order.cart, order.customer, order.ref, new Date(order.createdAt))
+  return { lines: fresh.lines, totals: fresh.totals, changed: fresh.totals.total !== order.totals.total, errors }
+}
